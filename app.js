@@ -1272,14 +1272,17 @@ function isFreezingCode(code) {
 
 // Winter precipitation type for an hour: 'ice', 'mix', 'snow', or null when it
 // is plain rain or dry. Decided only by the model's weather code and snowfall,
-// never by temperature. Snowfall under a rain code is a mix (or a borderline
-// melting-snow hour), so it isn't presented as plain snow.
+// never by temperature. Models flag an hour as snow even when only a trace of
+// a heavy rain falls as snow, so an hour counts as plain snow only if snow
+// makes up most of the water. Open-Meteo's ratio is 7 cm of snow per 10 mm.
+const SNOW_CM_PER_MM = 0.7;
+const MOSTLY_SNOW_SHARE = 0.8;
 function getWinterPrecipType(code, precipMm, snowfallCm) {
     if (!(precipMm > 0 || snowfallCm > 0)) return null;
     if (isFreezingCode(code)) return 'ice';
-    if (snowfallCm > 0 && isRainCode(code)) return 'mix';
-    if (snowfallCm > 0 || isSnow(code)) return 'snow';
-    return null;
+    if (!(snowfallCm > 0 || isSnow(code))) return null;
+    if (snowfallCm == null) return 'snow';
+    return snowfallCm / SNOW_CM_PER_MM >= precipMm * MOSTLY_SNOW_SHARE ? 'snow' : 'mix';
 }
 
 // Format a snow depth given in cm: inches in °F mode, cm in °C, microns in
@@ -3296,7 +3299,7 @@ function renderChart(data) {
         feelsLikeTemps.push(fl == null ? null : (tu === 'K' ? fl + 273.15 : (tu === 'C' ? fl : (fl * 9/5) + 32)));
         precipProbs.push(hourly.precipitation_probability[i]);
         precipAmounts.push(hourly.precipitation[i] * precipCfg.factor);
-        const snowCm = hourly.snowfall ? hourly.snowfall[i] : 0;
+        const snowCm = hourly.snowfall ? hourly.snowfall[i] : null;
         winterTypes.push(getWinterPrecipType(hourly.weather_code[i], hourly.precipitation[i], snowCm));
         snowDepths.push(snowCm);
         // Wind speed is stored in mph; the tooltip converts for display.
