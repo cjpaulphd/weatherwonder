@@ -1265,6 +1265,57 @@ function isRainCode(code) {
     return [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82].includes(code);
 }
 
+// Check if a code is freezing rain or freezing drizzle (ice accretion).
+function isFreezingCode(code) {
+    return [56, 57, 66, 67].includes(code);
+}
+
+// Whether an hour's or day's snowfall is 'snow' (it makes up most of the
+// water) or a 'mix'. Models report snowfall even when only a trace of a heavy
+// rain falls as snow. Open-Meteo's ratio is 7 cm of snow per 10 mm of water.
+const SNOW_CM_PER_MM = 0.7;
+const MOSTLY_SNOW_SHARE = 0.8;
+function getSnowOrMix(precipMm, snowfallCm) {
+    return snowfallCm / SNOW_CM_PER_MM >= precipMm * MOSTLY_SNOW_SHARE ? 'snow' : 'mix';
+}
+
+// Precipitation type for a daily card: 'snow', 'mix', or null for rain or dry.
+// A mostly-rain day needs at least 1 cm of snow to be flagged as a mix.
+const DAILY_MIX_MIN_SNOW_CM = 1;
+function getDaySnowType(precipMm, snowfallCm) {
+    if (!(snowfallCm > 0)) return null;
+    const type = getSnowOrMix(precipMm, snowfallCm);
+    return type === 'mix' && snowfallCm < DAILY_MIX_MIN_SNOW_CM ? null : type;
+}
+
+// Icon before the precipitation chance on daily and hourly cards.
+function getPrecipChanceIcon(type) {
+    if (type === 'snow') return '<span role="img" aria-label="Snow">❄</span>';
+    if (type === 'mix') return '<span class="precip-mix-icon" role="img" aria-label="Rain and snow mix">💧<span class="flake">❄</span></span>';
+    return '<span role="img" aria-label="Precipitation">💧</span>';
+}
+
+// Winter precipitation type for an hour: 'ice', 'mix', 'snow', or null when it
+// is plain rain or dry. Decided only by the model's weather code and snowfall,
+// never by temperature.
+function getWinterPrecipType(code, precipMm, snowfallCm) {
+    if (!(precipMm > 0 || snowfallCm > 0)) return null;
+    if (isFreezingCode(code)) return 'ice';
+    if (!(snowfallCm > 0 || isSnow(code))) return null;
+    if (snowfallCm == null) return 'snow';
+    return getSnowOrMix(precipMm, snowfallCm);
+}
+
+// Format a snow depth given in cm: inches in °F mode, cm in °C, microns in
+// Kelvin mode. Returns '' for depths too small to show.
+function formatSnowDepth(cm) {
+    const unit = getTempUnit();
+    if (unit === 'K') return formatPrecip(cm * 10);
+    const depth = unit === 'C' ? cm : cm / 2.54;
+    if (!(depth >= 0.05)) return '';
+    return unit === 'C' ? `${depth.toFixed(1)} cm` : `${depth.toFixed(1)}"`;
+}
+
 // Explicit significance ranking for WMO weather codes (lower = more
 // significant), used to summarize an AM/PM half-day. This replaces the old
 // assumption that the numerically highest code is the best summary — that
@@ -1272,7 +1323,7 @@ function isRainCode(code) {
 // determined by the code itself, never by temperature.
 function weatherCodeCategory(code) {
     if (code >= 95) return 1;                        // Thunderstorm (95, 96, 99)
-    if ([56, 57, 66, 67].includes(code)) return 2;   // Freezing rain / freezing drizzle
+    if (isFreezingCode(code)) return 2;              // Freezing rain / freezing drizzle
     if ([75, 86].includes(code)) return 3;           // Heavy snow / heavy snow showers
     if ([65, 82].includes(code)) return 4;           // Heavy rain / heavy rain showers
     if ([71, 73, 77, 85].includes(code)) return 5;   // Other snow / snow showers
@@ -2410,7 +2461,7 @@ function renderDailyForecast(data) {
         }
 
         const dailyWeatherCode = daily.weather_code[i];
-        const hasSnow = daily.snowfall_sum[i] >= 1; // at least 1 cm to be called a snow day
+        const snowType = getDaySnowType(daily.precipitation_sum[i], daily.snowfall_sum[i]);
         const hasPrecip = daily.precipitation_sum[i] > 0;
         const precipProb = daily.precipitation_probability_max[i];
         const windSpeed = daily.wind_speed_10m_max[i];
@@ -2423,7 +2474,7 @@ function renderDailyForecast(data) {
         const lowTemp = formatTempValue(daily.temperature_2m_min[i]);
         const highTemp = formatTempValue(daily.temperature_2m_max[i]);
 
-        let precipClass = hasSnow ? 'snow' : '';
+        const precipClass = snowType === 'snow' ? 'snow' : '';
 
         // Use AM/PM icons if available, otherwise fall back to the daily icon.
         // Codes are used exactly as reported by Open-Meteo — no temperature
@@ -2447,7 +2498,7 @@ function renderDailyForecast(data) {
         // so every card has the same rows on the same lines and the data reads
         // straight across the cards.
         const precipInfoHtml = precipProb >= 10
-            ? `<div class="precip-info ${precipClass}">${hasSnow ? '❄' : '💧'} ${precipProb}%</div>`
+            ? `<div class="precip-info ${precipClass}">${getPrecipChanceIcon(snowType)} ${precipProb}%</div>`
             : `<div class="precip-info placeholder">&nbsp;</div>`;
         const precipAmtStr = hasPrecip ? formatPrecip(daily.precipitation_sum[i], compact) : '';
         const precipAmountHtml = precipAmtStr
@@ -2720,7 +2771,8 @@ function renderHourlyForecast(data) {
         const precipProb = hourly.precipitation_probability[i];
         const precip = hourly.precipitation[i];
         const snowfall = hourly.snowfall[i];
-        const hasSnow = snowfall > 0;
+        // Same snow/mix rule as the chart. Freezing rain keeps the 💧.
+        const snowType = getWinterPrecipType(weatherCode, precip, snowfall);
         const windSpeed = hourly.wind_speed_10m[i];
         const windDir = hourly.wind_direction_10m[i];
         const windGust = hourly.wind_gusts_10m ? hourly.wind_gusts_10m[i] : null;
@@ -2728,7 +2780,7 @@ function renderHourlyForecast(data) {
         const apparentTemp = formatTempValue(hourly.apparent_temperature[i]);
         const tideFt = showTide ? tideByTime[hourly.time[i]] : null;
 
-        let precipClass = hasSnow ? 'snow' : '';
+        const precipClass = snowType === 'snow' ? 'snow' : '';
 
         // Show windchill if it differs from actual temp by more than 2 degrees
         const showWindchill = Math.abs(temp - apparentTemp) > 2;
@@ -2742,7 +2794,7 @@ function renderHourlyForecast(data) {
             ? `<div class="windchill">${feelsLabel} ${apparentTemp}${getTempUnitLabel()}</div>`
             : `<div class="windchill placeholder">&nbsp;</div>`;
         const precipChanceHtml = precipProb >= 10
-            ? `<div class="precip-chance ${precipClass}">${hasSnow ? '❄' : '💧'} ${precipProb}%</div>`
+            ? `<div class="precip-chance ${precipClass}">${getPrecipChanceIcon(snowType)} ${precipProb}%</div>`
             : `<div class="precip-chance placeholder">&nbsp;</div>`;
         const precipStr = precip > 0 ? formatPrecip(precip) : '';
         const precipAmountHtml = precipStr
@@ -3131,6 +3183,8 @@ function getChartColors() {
     const windOrange = styles.getPropertyValue('--wind-orange').trim();
     const uvViolet = styles.getPropertyValue('--uv-violet').trim();
     const cloudGray = styles.getPropertyValue('--cloud-gray').trim();
+    const snowColor = styles.getPropertyValue('--snow-color').trim();
+    const iceColor = styles.getPropertyValue('--ice-color').trim();
     const stormIndigo = styles.getPropertyValue('--storm-indigo').trim();
     const pressureTeal = styles.getPropertyValue('--pressure-teal').trim();
 
@@ -3167,6 +3221,11 @@ function getChartColors() {
         tempGridLabel: hexToRgba(tempRed, 0.7),
         precipGridLine: hexToRgba(precipGreen, 0.3),
         precipGridLabel: hexToRgba(precipGreen, 0.7),
+        // Winter precipitation types on the precip-amount line
+        snowBorder: snowColor,
+        snowBg: hexToRgba(snowColor, 0.35),
+        iceBorder: iceColor,
+        iceBg: hexToRgba(iceColor, 0.35),
         // Intensity-tier colors for the storm-detail chart fill
         moderateBorder: precipBlue,
         moderateBg: hexToRgba(precipBlue, 0.3),
@@ -3249,6 +3308,11 @@ function renderChart(data) {
     const cloudCovers = [];
     const pressures = [];
     const isDayFlags = [];
+    // Precipitation type is less certain than the amount, so snow/ice colors
+    // and tooltip text are part of the opt-in Stormcast layer.
+    const showWinterTypes = isPrecipDetailOn();
+    const winterTypes = [];
+    const snowDepths = [];
     const precipCfg = getChartPrecipConfig();
 
     for (let i = startIndex; i < endIndex; i++) {
@@ -3260,6 +3324,9 @@ function renderChart(data) {
         feelsLikeTemps.push(fl == null ? null : (tu === 'K' ? fl + 273.15 : (tu === 'C' ? fl : (fl * 9/5) + 32)));
         precipProbs.push(hourly.precipitation_probability[i]);
         precipAmounts.push(hourly.precipitation[i] * precipCfg.factor);
+        const snowCm = hourly.snowfall ? hourly.snowfall[i] : null;
+        winterTypes.push(showWinterTypes ? getWinterPrecipType(hourly.weather_code[i], hourly.precipitation[i], snowCm) : null);
+        snowDepths.push(snowCm);
         // Wind speed is stored in mph; the tooltip converts for display.
         windSpeeds.push(hourly.wind_speed_10m[i]);
         // UV index is a unitless 0–11+ scale, the same across all display modes.
@@ -3322,13 +3389,17 @@ function renderChart(data) {
     // Round up to the nearest gridline step for a cleaner grid
     const precipScaleMax = Math.ceil(maxPrecipAmount * 1.2 / precipCfg.step) * precipCfg.step;
 
+    // Winter precipitation in view, for the text alternative.
+    const showsSnow = winterTypes.some(t => t === 'snow' || t === 'mix');
+    const showsIce = winterTypes.includes('ice');
+
     // Text alternative for the chart canvas (it's role="img"). The detailed
     // hourly numbers are also available as text in the hourly forecast cards.
     const chartCanvas = document.getElementById('forecast-chart');
     if (chartCanvas) {
         const peakProb = Math.round(Math.max(0, ...precipProbs.filter(p => p != null)));
         chartCanvas.setAttribute('aria-label',
-            `Forecast chart over ${getChartDays()} days. Temperature ranges from ${Math.round(minTemp)} to ${Math.round(maxTemp)} ${getTempUnitLabel()}. Peak precipitation chance ${peakProb} percent. Hourly details are listed below in the hourly forecast.${clockChangeMarks.length ? ' A dashed amber line marks a daylight saving clock change.' : ''}`);
+            `Forecast chart over ${getChartDays()} days. Temperature ranges from ${Math.round(minTemp)} to ${Math.round(maxTemp)} ${getTempUnitLabel()}. Peak precipitation chance ${peakProb} percent. Hourly details are listed below in the hourly forecast.${clockChangeMarks.length ? ' A dashed amber line marks a daylight saving clock change.' : ''}${showsSnow || showsIce ? ` Includes hours with ${[showsSnow && 'snow', showsIce && 'freezing rain'].filter(Boolean).join(' and ')}.` : ''}`);
     }
 
     // Tide axis scale (feet), padded so the curve doesn't touch the edges.
@@ -3374,35 +3445,21 @@ function renderChart(data) {
 
     const colors = getChartColors();
 
-    // Intensity-colored precip fill: when the Stormcast toggle is on and the
-    // range is short enough to read hour-level detail (1D/3D), color the
-    // precip-amount line and fill by the same tiers as the cards — green
-    // light, blue moderate, orange heavy — with thunderstorm-coded hours in
-    // the storm indigo. Longer ranges keep the flat green: at 5+ days the
+    // Precip-amount line and fill colors, hour by hour, when the Stormcast
+    // toggle is on; otherwise the line stays flat green. Snow and ice are
+    // colored on every range. Rain is colored by the same tiers as the cards —
+    // green light, blue moderate, orange heavy — only when the range is short
+    // enough to read hour-level detail (1D/3D): at 5+ days the intensity
     // segments are too narrow to read as anything but noise.
+    // Thunderstorm-coded hours use the storm indigo, which wins over snow.
     const stormFill = isPrecipDetailOn() && getChartDays() <= 3;
-    let precipSegBorders = null;
-    let precipSegBgs = null;
-    if (stormFill) {
-        precipSegBorders = [];
-        precipSegBgs = [];
-        for (let i = startIndex; i < endIndex; i++) {
-            const tier = getPrecipIntensity(hourly.precipitation[i], hourly.snowfall[i]);
-            if (hourly.weather_code[i] >= 95) {
-                precipSegBorders.push(colors.stormBorder);
-                precipSegBgs.push(colors.stormBg);
-            } else if (tier && tier.cls === 'heavy') {
-                precipSegBorders.push(colors.heavyBorder);
-                precipSegBgs.push(colors.heavyBg);
-            } else if (tier && tier.cls === 'moderate') {
-                precipSegBorders.push(colors.moderateBorder);
-                precipSegBgs.push(colors.moderateBg);
-            } else {
-                precipSegBorders.push(colors.precipAmountBorder);
-                precipSegBgs.push(colors.precipAmountBg);
-            }
-        }
-    }
+    const precipSegKeys = winterTypes.map((type, n) => {
+        const i = startIndex + n;
+        if (stormFill && hourly.weather_code[i] >= 95) return 'storm';
+        if (type) return type === 'ice' ? 'ice' : 'snow';
+        const tier = stormFill ? getPrecipIntensity(hourly.precipitation[i], 0) : null;
+        return tier && tier.cls !== 'light' ? tier.cls : 'precipAmount';
+    });
 
     forecastChart = new Chart(ctx, {
         type: 'line',
@@ -3460,13 +3517,11 @@ function renderChart(data) {
                     fill: true,
                     yAxisID: 'y-precip-amount',
                     // A segment spans points p1DataIndex-1 → p1DataIndex;
-                    // color it by the tier of the hour it leads into.
-                    ...(stormFill ? {
-                        segment: {
-                            borderColor: (c) => precipSegBorders[c.p1DataIndex],
-                            backgroundColor: (c) => precipSegBgs[c.p1DataIndex]
-                        }
-                    } : {})
+                    // color it by the type/tier of the hour it leads into.
+                    segment: {
+                        borderColor: (c) => colors[precipSegKeys[c.p1DataIndex] + 'Border'],
+                        backgroundColor: (c) => colors[precipSegKeys[c.p1DataIndex] + 'Bg']
+                    }
                 }] : []),
                 ...(isChartLineVisible('wind') ? [{
                     label: 'Wind',
@@ -3601,8 +3656,22 @@ function renderChart(data) {
                             } else {
                                 const cfg = getChartPrecipConfig();
                                 const amt = context.raw < cfg.step / 10 ? 0 : context.raw;
-                                return `Precip Amount: ${amt.toFixed(cfg.tipDecimals)}${cfg.suffix}`;
+                                const line = `Precip Amount: ${amt.toFixed(cfg.tipDecimals)}${cfg.suffix}`;
+                                const type = winterTypes[context.dataIndex];
+                                if (!type) return line;
+                                // The amount is liquid-equivalent, so name the
+                                // type and give the modeled snow depth.
+                                const name = { snow: 'Snow', mix: 'Rain/snow mix', ice: 'Freezing rain' }[type];
+                                const depth = formatSnowDepth(snowDepths[context.dataIndex]);
+                                return [line, depth ? `${name}: ${depth} depth` : name];
                             }
+                        },
+                        // Match the swatch to the snow/ice line color. Returning
+                        // undefined keeps Chart.js's default for other lines.
+                        labelColor: function(context) {
+                            if (context.dataset.yAxisID !== 'y-precip-amount' || !winterTypes[context.dataIndex]) return undefined;
+                            const key = precipSegKeys[context.dataIndex];
+                            return { borderColor: colors[key + 'Border'], backgroundColor: colors[key + 'Bg'] };
                         }
                     }
                 }
@@ -3705,6 +3774,29 @@ function renderChart(data) {
             <span>${it.label}</span>
         </button>
     `).join('');
+
+    // Key for the Stormcast colors on the precip-amount line, listing only
+    // those in view. Light rain shares the line's normal green, so it is
+    // listed only where the other rain tiers can appear.
+    if (isChartLineVisible('precipAmount')) {
+        const inView = new Set(precipSegKeys.filter((k, n) => precipAmounts[n] > 0));
+        const keyItems = [
+            { on: stormFill && inView.has('precipAmount'), cls: 'precip-amount', label: 'Light' },
+            { on: inView.has('moderate'), cls: 'moderate', label: 'Moderate' },
+            { on: inView.has('heavy'), cls: 'heavy', label: 'Heavy' },
+            { on: inView.has('storm'), cls: 'thunder', label: 'Thunderstorm' },
+            { on: inView.has('snow'), cls: 'snow', label: 'Snow / mix' },
+            { on: inView.has('ice'), cls: 'ice', label: 'Freezing rain' }
+        ].filter(k => k.on);
+        if (keyItems.length) {
+            legend.insertAdjacentHTML('beforeend', `
+                <div class="legend-storm-key">
+                    <span>Precip Amt:</span>
+                    ${keyItems.map(k => `<span class="legend-key"><span class="legend-color ${k.cls}"></span>${k.label}</span>`).join('')}
+                </div>
+            `);
+        }
+    }
 
     legend.querySelectorAll('.legend-item').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -5520,6 +5612,7 @@ const EXPLAINERS = {
             <h4>Precipitation Probability and Amount</h4>
             <p>Hourly precipitation probability is the modeled probability that more than 0.1 millimeter of precipitation will occur during the preceding hour at the forecast location.</p>
             <p>The precipitation amount is the model's estimated total accumulation during that hour, including rain and the liquid-water equivalent of frozen precipitation. It is not an estimate of "how much will fall if precipitation occurs."</p>
+            <p>With Stormcast on, the chart's precipitation-amount line changes color during hours when the model expects snow (or a rain/snow mix) or freezing rain. Tap the chart to see the type and the modeled snow depth, which is typically several times the liquid amount. Near freezing, the precipitation type is often uncertain, and snow may melt on contact with the ground.</p>
             <p>Read probability and amount together:</p>
             <ul>
                 <li>High probability and low amount: precipitation is relatively likely but expected to be minor.</li>
@@ -5528,6 +5621,7 @@ const EXPLAINERS = {
                 <li>Low probability and low amount: limited evidence for meaningful precipitation.</li>
             </ul>
             <p>On WeatherWonder's daily cards, the precipitation percentage is the highest hourly probability during that day, while the displayed amount is the sum of the hourly forecast amounts.</p>
+            <p>On the daily and hourly cards, &#10052; beside the percentage means mostly snow, and &#128167;&#10052; means a mix of rain and snow.</p>
 
             <h4>Other Forecast Variables</h4>
             <p>Temperature is the modeled air temperature. Feels-like temperature estimates human thermal exposure.</p>
@@ -5587,7 +5681,7 @@ const EXPLAINERS = {
             <p>These labels summarize forecast duration and average intensity. They do not indicate that precipitation will be continuous, precisely timed, or uniform across the area.</p>
 
             <h4>Chart Interpretation</h4>
-            <p>In the one-day and three-day views, precipitation shading reflects WeatherWonder's intensity categories. Longer-range charts use a single precipitation color because detailed timing and intensity become less reliable farther into the forecast.</p>
+            <p>In the one-day and three-day views, rain shading reflects WeatherWonder's intensity categories. Longer-range charts use a single rain color because detailed timing and intensity become less reliable farther into the forecast. Snow and freezing rain keep their own colors in every view.</p>
 
             <p>Data and limitations: WeatherWonder-derived classifications based on <a href="https://open-meteo.com/en/docs" target="_blank" rel="noopener noreferrer">Open-Meteo</a> forecast variables. Stormcast is not an official alerting product.</p>
 
