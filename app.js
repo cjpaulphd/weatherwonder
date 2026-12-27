@@ -1270,19 +1270,40 @@ function isFreezingCode(code) {
     return [56, 57, 66, 67].includes(code);
 }
 
-// Winter precipitation type for an hour: 'ice', 'mix', 'snow', or null when it
-// is plain rain or dry. Decided only by the model's weather code and snowfall,
-// never by temperature. Models flag an hour as snow even when only a trace of
-// a heavy rain falls as snow, so an hour counts as plain snow only if snow
-// makes up most of the water. Open-Meteo's ratio is 7 cm of snow per 10 mm.
+// Whether an hour's or day's snowfall is 'snow' (it makes up most of the
+// water) or a 'mix'. Models report snowfall even when only a trace of a heavy
+// rain falls as snow. Open-Meteo's ratio is 7 cm of snow per 10 mm of water.
 const SNOW_CM_PER_MM = 0.7;
 const MOSTLY_SNOW_SHARE = 0.8;
+function getSnowOrMix(precipMm, snowfallCm) {
+    return snowfallCm / SNOW_CM_PER_MM >= precipMm * MOSTLY_SNOW_SHARE ? 'snow' : 'mix';
+}
+
+// Precipitation type for a daily card: 'snow', 'mix', or null for rain or dry.
+// A mostly-rain day needs at least 1 cm of snow to be flagged as a mix.
+const DAILY_MIX_MIN_SNOW_CM = 1;
+function getDaySnowType(precipMm, snowfallCm) {
+    if (!(snowfallCm > 0)) return null;
+    const type = getSnowOrMix(precipMm, snowfallCm);
+    return type === 'mix' && snowfallCm < DAILY_MIX_MIN_SNOW_CM ? null : type;
+}
+
+// Icon before the precipitation chance on daily and hourly cards.
+function getPrecipChanceIcon(type) {
+    if (type === 'snow') return '<span role="img" aria-label="Snow">❄</span>';
+    if (type === 'mix') return '<span class="precip-mix-icon" role="img" aria-label="Rain and snow mix">💧<span class="flake">❄</span></span>';
+    return '<span role="img" aria-label="Precipitation">💧</span>';
+}
+
+// Winter precipitation type for an hour: 'ice', 'mix', 'snow', or null when it
+// is plain rain or dry. Decided only by the model's weather code and snowfall,
+// never by temperature.
 function getWinterPrecipType(code, precipMm, snowfallCm) {
     if (!(precipMm > 0 || snowfallCm > 0)) return null;
     if (isFreezingCode(code)) return 'ice';
     if (!(snowfallCm > 0 || isSnow(code))) return null;
     if (snowfallCm == null) return 'snow';
-    return snowfallCm / SNOW_CM_PER_MM >= precipMm * MOSTLY_SNOW_SHARE ? 'snow' : 'mix';
+    return getSnowOrMix(precipMm, snowfallCm);
 }
 
 // Format a snow depth given in cm: inches in °F mode, cm in °C, microns in
@@ -2440,7 +2461,7 @@ function renderDailyForecast(data) {
         }
 
         const dailyWeatherCode = daily.weather_code[i];
-        const hasSnow = daily.snowfall_sum[i] >= 1; // at least 1 cm to be called a snow day
+        const snowType = getDaySnowType(daily.precipitation_sum[i], daily.snowfall_sum[i]);
         const hasPrecip = daily.precipitation_sum[i] > 0;
         const precipProb = daily.precipitation_probability_max[i];
         const windSpeed = daily.wind_speed_10m_max[i];
@@ -2453,7 +2474,7 @@ function renderDailyForecast(data) {
         const lowTemp = formatTempValue(daily.temperature_2m_min[i]);
         const highTemp = formatTempValue(daily.temperature_2m_max[i]);
 
-        let precipClass = hasSnow ? 'snow' : '';
+        const precipClass = snowType === 'snow' ? 'snow' : '';
 
         // Use AM/PM icons if available, otherwise fall back to the daily icon.
         // Codes are used exactly as reported by Open-Meteo — no temperature
@@ -2477,7 +2498,7 @@ function renderDailyForecast(data) {
         // so every card has the same rows on the same lines and the data reads
         // straight across the cards.
         const precipInfoHtml = precipProb >= 10
-            ? `<div class="precip-info ${precipClass}">${hasSnow ? '❄' : '💧'} ${precipProb}%</div>`
+            ? `<div class="precip-info ${precipClass}">${getPrecipChanceIcon(snowType)} ${precipProb}%</div>`
             : `<div class="precip-info placeholder">&nbsp;</div>`;
         const precipAmtStr = hasPrecip ? formatPrecip(daily.precipitation_sum[i], compact) : '';
         const precipAmountHtml = precipAmtStr
@@ -2750,7 +2771,8 @@ function renderHourlyForecast(data) {
         const precipProb = hourly.precipitation_probability[i];
         const precip = hourly.precipitation[i];
         const snowfall = hourly.snowfall[i];
-        const hasSnow = snowfall > 0;
+        // Same snow/mix rule as the chart. Freezing rain keeps the 💧.
+        const snowType = getWinterPrecipType(weatherCode, precip, snowfall);
         const windSpeed = hourly.wind_speed_10m[i];
         const windDir = hourly.wind_direction_10m[i];
         const windGust = hourly.wind_gusts_10m ? hourly.wind_gusts_10m[i] : null;
@@ -2758,7 +2780,7 @@ function renderHourlyForecast(data) {
         const apparentTemp = formatTempValue(hourly.apparent_temperature[i]);
         const tideFt = showTide ? tideByTime[hourly.time[i]] : null;
 
-        let precipClass = hasSnow ? 'snow' : '';
+        const precipClass = snowType === 'snow' ? 'snow' : '';
 
         // Show windchill if it differs from actual temp by more than 2 degrees
         const showWindchill = Math.abs(temp - apparentTemp) > 2;
@@ -2772,7 +2794,7 @@ function renderHourlyForecast(data) {
             ? `<div class="windchill">${feelsLabel} ${apparentTemp}${getTempUnitLabel()}</div>`
             : `<div class="windchill placeholder">&nbsp;</div>`;
         const precipChanceHtml = precipProb >= 10
-            ? `<div class="precip-chance ${precipClass}">${hasSnow ? '❄' : '💧'} ${precipProb}%</div>`
+            ? `<div class="precip-chance ${precipClass}">${getPrecipChanceIcon(snowType)} ${precipProb}%</div>`
             : `<div class="precip-chance placeholder">&nbsp;</div>`;
         const precipStr = precip > 0 ? formatPrecip(precip) : '';
         const precipAmountHtml = precipStr
@@ -5599,6 +5621,7 @@ const EXPLAINERS = {
                 <li>Low probability and low amount: limited evidence for meaningful precipitation.</li>
             </ul>
             <p>On WeatherWonder's daily cards, the precipitation percentage is the highest hourly probability during that day, while the displayed amount is the sum of the hourly forecast amounts.</p>
+            <p>On the daily and hourly cards, &#10052; beside the percentage means mostly snow, and &#128167;&#10052; means a mix of rain and snow.</p>
 
             <h4>Other Forecast Variables</h4>
             <p>Temperature is the modeled air temperature. Feels-like temperature estimates human thermal exposure.</p>

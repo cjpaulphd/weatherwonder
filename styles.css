@@ -692,6 +692,7 @@ body {
 
 .daily-card .precip-info {
     font-size: 10px;
+    white-space: nowrap;
     color: var(--precip-blue);
 }
 
@@ -731,7 +732,13 @@ body {
 }
 
 .daily-forecast-container[data-days="10"] .daily-card .precip-info {
-    font-size: 9px;
+    font-size: 8px;
+    letter-spacing: -0.4px;
+    word-spacing: -1px;
+}
+
+.daily-forecast-container[data-days="10"] .daily-card .precip-mix-icon {
+    font-size: 6px;
 }
 
 .daily-forecast-container[data-days="10"] .daily-card .weather-icons .am-icon,
@@ -843,6 +850,21 @@ body {
 }
 
 .hourly-card .precip-chance.snow {
+    color: var(--snow-color);
+}
+
+/* Rain/snow mix icon on daily and hourly cards */
+.precip-mix-icon {
+    white-space: nowrap;
+}
+
+/* Daily cards are narrow: shrink the pair so "💧❄ 100%" stays on one line */
+.daily-card .precip-mix-icon {
+    font-size: 7px;
+    letter-spacing: -1px;
+}
+
+.precip-mix-icon .flake {
     color: var(--snow-color);
 }
 
