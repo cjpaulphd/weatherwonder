@@ -23,6 +23,7 @@
     --pressure-teal: #80cbc4;
     --pressure-alert: #ffc107;
     --snow-color: #e91e63;
+    --ice-color: #ffee58;
     --rain-color: #2196f3;
     --storm-indigo: #9fa8da;
 }
@@ -45,6 +46,7 @@
     --pressure-teal: #00897b;
     --pressure-alert: #bf7800;
     --snow-color: #c2185b;
+    --ice-color: #9e8600;
     --rain-color: #1565c0;
     --storm-indigo: #3949ab;
 }
@@ -1469,6 +1471,31 @@ body {
     background-color: var(--pressure-teal);
 }
 
+.legend-color.snow {
+    background-color: var(--snow-color);
+}
+
+.legend-color.ice {
+    background-color: var(--ice-color);
+}
+
+/* Snow/ice color key: a non-interactive row under the toggles */
+.legend-winter-key {
+    grid-column: 1 / -1;
+    justify-self: center;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 10px;
+    padding: 4px 8px;
+}
+
+.legend-key {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
 /* Tide is the 10th entry: give it its own centered row */
 .legend-item[data-line="tide"] {
     grid-column: 2;
@@ -2539,6 +2566,7 @@ body {
     --wind-orange: #ff9933;
     --uv-violet: #e066ff;
     --snow-color: #ff00ff;
+    --ice-color: #ffee00;
     --rain-color: #00ccff;
 }
 
@@ -2558,6 +2586,7 @@ body {
     --wind-orange: #cc6600;
     --uv-violet: #8800dd;
     --snow-color: #cc00cc;
+    --ice-color: #8f7a00;
     --rain-color: #0088cc;
 }
 

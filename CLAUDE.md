@@ -53,6 +53,9 @@ All temps from Open-Meteo arrive in Celsius. Conversion: `Math.round((celsius * 
 ### Display Units (precipitation)
 Precipitation amounts arrive in mm. Cards use `formatPrecip()`; the forecast chart uses `getChartPrecipConfig()`, which returns the conversion factor, gridline step, and label suffix for the active unit mode (inches in °F, mm in °C, microns in the Kelvin easter-egg mode). Keep the chart and cards consistent — the chart must not hard-code inches.
 
+### Winter Precipitation Colors
+`getWinterPrecipType()` classifies an hour as `ice` (freezing codes), `mix` (snowfall under a rain code), `snow`, or null, from the model's weather code and snowfall — never temperature. `renderChart()` colors the precip-amount line with `--snow-color` (snow and mix) or `--ice-color` on every range; this takes priority over Stormcast's rain tiers but not its thunderstorm color. A key row appears under the legend only when snow or ice is in view. Precip amounts stay liquid-equivalent; the tooltip adds the type and snow depth.
+
 ### Barometric Pressure
 Uses Open-Meteo `pressure_msl` (sea-level, hPa) — never `surface_pressure`, which varies with elevation. `formatPressure()` / `formatPressureDelta()` display inHg in °F mode, hPa in °C, Pa in Kelvin mode. `getPressureTrend(series, idx)` computes the 3-hour tendency from hourly values (steady < 1 hPa, rapid ≥ 3.5 hPa; constants `PRESSURE_STEADY_HPA` / `PRESSURE_RAPID_HPA`); before 03:00 local there aren't 3 past hours in the series, so it falls back to the next-3-hour change and reports `basis: 'next'`. The chart's `y-pressure` axis keeps a minimum 20 hPa span so small wobbles don't look dramatic.
 
