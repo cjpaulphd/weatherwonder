@@ -1471,6 +1471,18 @@ body {
     background-color: var(--pressure-teal);
 }
 
+.legend-color.moderate {
+    background-color: var(--precip-blue);
+}
+
+.legend-color.heavy {
+    background-color: var(--wind-orange);
+}
+
+.legend-color.thunder {
+    background-color: var(--storm-indigo);
+}
+
 .legend-color.snow {
     background-color: var(--snow-color);
 }
@@ -1479,10 +1491,13 @@ body {
     background-color: var(--ice-color);
 }
 
-/* Snow/ice color key: a non-interactive row under the toggles */
-.legend-winter-key {
+/* Stormcast color key: a non-interactive row under the toggles */
+.legend-storm-key {
     grid-column: 1 / -1;
-    justify-self: center;
+    /* Fill the row without widening it, so the toggles above don't shift */
+    width: 0;
+    min-width: 100%;
+    box-sizing: border-box;
     display: flex;
     flex-wrap: wrap;
     justify-content: center;

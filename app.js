@@ -3286,6 +3286,9 @@ function renderChart(data) {
     const cloudCovers = [];
     const pressures = [];
     const isDayFlags = [];
+    // Precipitation type is less certain than the amount, so snow/ice colors
+    // and tooltip text are part of the opt-in Stormcast layer.
+    const showWinterTypes = isPrecipDetailOn();
     const winterTypes = [];
     const snowDepths = [];
     const precipCfg = getChartPrecipConfig();
@@ -3300,7 +3303,7 @@ function renderChart(data) {
         precipProbs.push(hourly.precipitation_probability[i]);
         precipAmounts.push(hourly.precipitation[i] * precipCfg.factor);
         const snowCm = hourly.snowfall ? hourly.snowfall[i] : null;
-        winterTypes.push(getWinterPrecipType(hourly.weather_code[i], hourly.precipitation[i], snowCm));
+        winterTypes.push(showWinterTypes ? getWinterPrecipType(hourly.weather_code[i], hourly.precipitation[i], snowCm) : null);
         snowDepths.push(snowCm);
         // Wind speed is stored in mph; the tooltip converts for display.
         windSpeeds.push(hourly.wind_speed_10m[i]);
@@ -3364,7 +3367,7 @@ function renderChart(data) {
     // Round up to the nearest gridline step for a cleaner grid
     const precipScaleMax = Math.ceil(maxPrecipAmount * 1.2 / precipCfg.step) * precipCfg.step;
 
-    // Winter precipitation in view, for the legend key and text alternative.
+    // Winter precipitation in view, for the text alternative.
     const showsSnow = winterTypes.some(t => t === 'snow' || t === 'mix');
     const showsIce = winterTypes.includes('ice');
 
@@ -3420,14 +3423,13 @@ function renderChart(data) {
 
     const colors = getChartColors();
 
-    // Precip-amount line and fill colors, hour by hour. Snow and ice are
-    // colored on every range, since what falls matters more than how hard.
-    // When the Stormcast toggle is on and the range is short enough to read
-    // hour-level detail (1D/3D), rain is also colored by the same tiers as the
-    // cards — green light, blue moderate, orange heavy — with
-    // thunderstorm-coded hours in the storm indigo, which wins over snow.
-    // Longer ranges keep rain flat green: at 5+ days the intensity segments
-    // are too narrow to read as anything but noise.
+    // Precip-amount line and fill colors, hour by hour, when the Stormcast
+    // toggle is on; otherwise the line stays flat green. Snow and ice are
+    // colored on every range. Rain is colored by the same tiers as the cards —
+    // green light, blue moderate, orange heavy — only when the range is short
+    // enough to read hour-level detail (1D/3D): at 5+ days the intensity
+    // segments are too narrow to read as anything but noise.
+    // Thunderstorm-coded hours use the storm indigo, which wins over snow.
     const stormFill = isPrecipDetailOn() && getChartDays() <= 3;
     const precipSegKeys = winterTypes.map((type, n) => {
         const i = startIndex + n;
@@ -3751,15 +3753,27 @@ function renderChart(data) {
         </button>
     `).join('');
 
-    // Color key for winter precipitation, only when some is in view.
-    if (isChartLineVisible('precipAmount') && (showsSnow || showsIce)) {
-        legend.insertAdjacentHTML('beforeend', `
-            <div class="legend-winter-key">
-                <span>Precip Amt:</span>
-                ${showsSnow ? '<span class="legend-key"><span class="legend-color snow"></span>Snow / mix</span>' : ''}
-                ${showsIce ? '<span class="legend-key"><span class="legend-color ice"></span>Freezing rain</span>' : ''}
-            </div>
-        `);
+    // Key for the Stormcast colors on the precip-amount line, listing only
+    // those in view. Light rain shares the line's normal green, so it is
+    // listed only where the other rain tiers can appear.
+    if (isChartLineVisible('precipAmount')) {
+        const inView = new Set(precipSegKeys.filter((k, n) => precipAmounts[n] > 0));
+        const keyItems = [
+            { on: stormFill && inView.has('precipAmount'), cls: 'precip-amount', label: 'Light' },
+            { on: inView.has('moderate'), cls: 'moderate', label: 'Moderate' },
+            { on: inView.has('heavy'), cls: 'heavy', label: 'Heavy' },
+            { on: inView.has('storm'), cls: 'thunder', label: 'Thunderstorm' },
+            { on: inView.has('snow'), cls: 'snow', label: 'Snow / mix' },
+            { on: inView.has('ice'), cls: 'ice', label: 'Freezing rain' }
+        ].filter(k => k.on);
+        if (keyItems.length) {
+            legend.insertAdjacentHTML('beforeend', `
+                <div class="legend-storm-key">
+                    <span>Precip Amt:</span>
+                    ${keyItems.map(k => `<span class="legend-key"><span class="legend-color ${k.cls}"></span>${k.label}</span>`).join('')}
+                </div>
+            `);
+        }
     }
 
     legend.querySelectorAll('.legend-item').forEach(btn => {
@@ -5576,7 +5590,7 @@ const EXPLAINERS = {
             <h4>Precipitation Probability and Amount</h4>
             <p>Hourly precipitation probability is the modeled probability that more than 0.1 millimeter of precipitation will occur during the preceding hour at the forecast location.</p>
             <p>The precipitation amount is the model's estimated total accumulation during that hour, including rain and the liquid-water equivalent of frozen precipitation. It is not an estimate of "how much will fall if precipitation occurs."</p>
-            <p>On the forecast chart, the precipitation-amount line changes color during hours when the model expects snow (or a rain/snow mix) or freezing rain. Tap the chart to see the type and the modeled snow depth, which is typically several times the liquid amount. Near freezing, the precipitation type is often uncertain, and snow may melt on contact with the ground.</p>
+            <p>With Stormcast on, the chart's precipitation-amount line changes color during hours when the model expects snow (or a rain/snow mix) or freezing rain. Tap the chart to see the type and the modeled snow depth, which is typically several times the liquid amount. Near freezing, the precipitation type is often uncertain, and snow may melt on contact with the ground.</p>
             <p>Read probability and amount together:</p>
             <ul>
                 <li>High probability and low amount: precipitation is relatively likely but expected to be minor.</li>
